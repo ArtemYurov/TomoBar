@@ -28,6 +28,15 @@ extension TBTimer {
         }
 
         timeLeftString = timerFormatter.string(from: timeLeft)!
+        if TBStatusItem.shared?.isPopoverShown == true {
+            updatePopoverTimeLeft()
+        }
+    }
+
+    func updatePopoverTimeLeft() {
+        if popoverTimeLeftString != timeLeftString {
+            popoverTimeLeftString = timeLeftString
+        }
     }
 
     func updateStatusBar() {

@@ -50,9 +50,23 @@ class TBTimer: ObservableObject {
     #endif
 
     @AppStorage("timerPresets") private var presetsData = Data()
+    private var cachedPresetsData: Data?
+    private var cachedPresets = Default.presets
     var presets: [TimerPreset] {
-        get { (try? JSONDecoder().decode([TimerPreset].self, from: presetsData)) ?? Default.presets }
-        set { presetsData = (try? JSONEncoder().encode(newValue)) ?? Data() }
+        get {
+            let data = presetsData
+            if cachedPresetsData != data {
+                cachedPresets = (try? JSONDecoder().decode([TimerPreset].self, from: data)) ?? Default.presets
+                cachedPresetsData = data
+            }
+            return cachedPresets
+        }
+        set {
+            let data = (try? JSONEncoder().encode(newValue)) ?? Data()
+            presetsData = data
+            cachedPresetsData = data
+            cachedPresets = data.isEmpty ? Default.presets : newValue
+        }
     }
     let overrunTimeLimit: Double = -60
 
@@ -72,7 +86,8 @@ class TBTimer: ObservableObject {
     var adjustTimerWorkItem: DispatchWorkItem?  // For debouncing timer adjustments
     let appNapPrevent = AppNapPrevent()
     @Published var paused: Bool = false
-    @Published var timeLeftString: String = ""
+    var timeLeftString: String = ""
+    @Published var popoverTimeLeftString: String = ""
     @Published var timer: DispatchSourceTimer?
     @Published var stateMachine = TBStateMachine(state: .idle)
 
