@@ -16,7 +16,7 @@ struct TBPopoverView: View {
     }
 
     private func timerDisplayString() -> String {
-        var result = timer.timeLeftString
+        var result = timer.popoverTimeLeftString
         if timer.currentPresetInstance.workIntervalsInSet > 1, timer.sessionStopAfter == .disabled || timer.sessionStopAfter == .longRest {
             result += " (" + String(timer.currentWorkInterval) + "/" + String(timer.currentPresetInstance.workIntervalsInSet) + ")"
         }

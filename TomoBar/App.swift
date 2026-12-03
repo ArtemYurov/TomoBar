@@ -40,6 +40,7 @@ struct TBApp: App {
 
 class TBStatusItem: NSObject, NSApplicationDelegate {
     private var popover = NSPopover()
+    var isPopoverShown: Bool { popover.isShown }
     var statusBarItem: NSStatusItem?
     static var shared: TBStatusItem!
     private var view: TBPopoverView!
@@ -203,6 +204,8 @@ class TBStatusItem: NSObject, NSApplicationDelegate {
 
     func showPopover(_: AnyObject?) {
         if let button = statusBarItem?.button {
+            view.timer.updateTimeLeft()
+            view.timer.updatePopoverTimeLeft()
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: NSRectEdge.minY)
             popover.contentViewController?.view.window?.makeKey()
             NSApp.keyWindow?.makeFirstResponder(nil)
