@@ -5,9 +5,14 @@ enum ChildView {
 }
 
 struct TBPopoverView: View {
-    @ObservedObject var timer = TBTimer()
+    @ObservedObject var timer: TBTimer
     @State private var buttonHovered = false
-    @State private var activeChildView = ChildView.intervals
+    /*
+     Owned by TBStatusItem rather than @State: the hosting view is torn down
+     every time the popover closes, so @State would reset the selected tab on
+     each open.
+     */
+    @Binding var activeChildView: ChildView
 
     private func getLocalizedWidth() -> CGFloat {
         let widthString = NSLocalizedString("View.width", comment: "Width for the view")

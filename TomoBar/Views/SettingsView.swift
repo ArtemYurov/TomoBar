@@ -1,6 +1,10 @@
 import LaunchAtLogin
 import SwiftUI
 
+// Built once: constructing an NSNumberFormatter in body is expensive
+private let grayBackgroundOpacityFormatter = clampedNumberFormatter(min: 0, max: 10)
+private let customBackgroundOpacityFormatter = clampedNumberFormatter(min: 3, max: 10)
+
 struct SettingsView: View {
     @EnvironmentObject var timer: TBTimer
     @ObservedObject private var launchAtLogin = LaunchAtLogin.observable
@@ -31,7 +35,7 @@ struct SettingsView: View {
                         Text(NSLocalizedString("SettingsView.timer.grayBackground.label",
                                                comment: "Gray background label"))
                             .frameInfinityLeading()
-                        TextField("", value: $timer.grayBackgroundOpacity, formatter: clampedNumberFormatter(min: 0, max: 10))
+                        TextField("", value: $timer.grayBackgroundOpacity, formatter: grayBackgroundOpacityFormatter)
                             .frame(width: 36, alignment: .trailing)
                             .multilineTextAlignment(.trailing)
                     }
@@ -71,7 +75,7 @@ struct SettingsView: View {
                             Text(NSLocalizedString("SettingsView.timer.backgroundOpacity.label",
                                                    comment: "Custom notification background label"))
                                 .frameInfinityLeading()
-                            TextField("", value: $timer.customBackgroundOpacity, formatter: clampedNumberFormatter(min: 3, max: 10))
+                            TextField("", value: $timer.customBackgroundOpacity, formatter: customBackgroundOpacityFormatter)
                                 .frame(width: 36, alignment: .trailing)
                                 .multilineTextAlignment(.trailing)
                         }
