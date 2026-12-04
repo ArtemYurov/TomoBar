@@ -38,11 +38,25 @@ struct TBApp: App {
     }
 }
 
-class TBStatusItem: NSObject, NSApplicationDelegate {
+class TBStatusItem: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var popover = NSPopover()
     var statusBarItem: NSStatusItem?
     static var shared: TBStatusItem!
-    private var view: TBPopoverView!
+    private var timer: TBTimer!
+    /*
+     Built on open and released on close. Keeping an NSHostingView alive while
+     the popover is hidden leaves a live SwiftUI view graph attached to the
+     window, which AppKit keeps re-laying-out and which the timer's per-second
+     @Published updates keep invalidating.
+     */
+    private var hostingView: NSHostingView<TBPopoverView>?
+    private var activeChildView = ChildView.intervals
+    // Cached status bar title state, so a repeated title is not re-rendered
+    private var appliedTitle: String?
+    private var appliedFontMode: TimerFontMode?
+    private var appliedBackgroundOpacity: Int?
+    private var hasAppliedTitle = false
+    private var cachedTitleAttributes: [NSAttributedString.Key: Any]?
     private var longPressWorkItem: DispatchWorkItem?
     private var longPressTriggered = false
     private var doubleClickWorkItem: DispatchWorkItem?
@@ -68,15 +82,11 @@ class TBStatusItem: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_: Notification) {
-        view = TBPopoverView()
+        timer = TBTimer()
 
         popover.behavior = .transient
-        popover.contentViewController = NSViewController()
-        popover.contentViewController?.view = NSHostingView(rootView: view)
-        if let contentViewController = popover.contentViewController {
-            popover.contentSize.height = contentViewController.view.intrinsicContentSize.height
-            popover.contentSize.width = contentViewController.view.intrinsicContentSize.width
-        }
+        popover.delegate = self
+        // Content view controller is created on open and dropped on close
 
         statusBarItem = NSStatusBar.system.statusItem(
             withLength: NSStatusItem.variableLength
@@ -88,8 +98,8 @@ class TBStatusItem: NSObject, NSApplicationDelegate {
         statusBarItem?.button?.sendAction(on: [.leftMouseUp, .rightMouseDown, .rightMouseUp])
         statusBarItem?.button?.action = #selector(TBStatusItem.handleClick(_:))
 
-        view.timer.updateDisplay()
-        view.timer.startOnLaunch()
+        timer.updateDisplay()
+        timer.startOnLaunch()
     }
 
     @objc func handleClick(_ sender: AnyObject?) {
@@ -141,28 +151,72 @@ class TBStatusItem: NSObject, NSApplicationDelegate {
         case .off:
             return
         case .startStop:
-            view.timer.startStop()
+            timer.startStop()
         case .pauseResume:
-            view.timer.pauseResume()
+            timer.pauseResume()
         case .addMinute:
-            view.timer.addMinutes(1)
+            timer.addMinutes(1)
         case .addFiveMinutes:
-            view.timer.addMinutes(5)
+            timer.addMinutes(5)
         case .skipInterval:
-            view.timer.skipInterval()
+            timer.skipInterval()
         }
     }
 
     func applicationWillTerminate(_: Notification) {
-        _ = view.timer.dnd.setImmediate(focus: false)
+        _ = timer.dnd.setImmediate(focus: false)
     }
 
     func setTitle(title: String?) {
+        let fontMode = timerFontMode
+        let backgroundOpacity = grayBackgroundOpacity
+
+        /*
+         Called once a second for the whole life of the timer, including in
+         .disabled mode where the title is always nil. Re-assigning
+         attributedTitle re-lays-out the variable-length status item, so skip
+         the whole thing when nothing it depends on has changed.
+         */
+        if hasAppliedTitle,
+           title == appliedTitle,
+           fontMode == appliedFontMode,
+           backgroundOpacity == appliedBackgroundOpacity {
+            return
+        }
+
+        let attributes = titleAttributes(for: fontMode)
+
+        // Update button background: only show gray background when title is shown
+        if title == nil || backgroundOpacity == 0 {
+            statusBarItem?.button?.layer?.backgroundColor = NSColor.clear.cgColor
+        } else {
+            let alpha = CGFloat(backgroundOpacity) / UIConstants.grayBackgroundMaxAlpha  // Convert 0-10 to 0.0-1.0
+            statusBarItem?.button?.layer?.backgroundColor = NSColor.systemGray.withAlphaComponent(alpha).cgColor
+        }
+
+        let attributedTitle = NSAttributedString(
+            string: title != nil ? " \(title!)" : "",
+            attributes: attributes
+        )
+        statusBarItem?.button?.attributedTitle = attributedTitle
+
+        appliedTitle = title
+        appliedFontMode = fontMode
+        appliedBackgroundOpacity = backgroundOpacity
+        hasAppliedTitle = true
+    }
+
+    private func titleAttributes(for fontMode: TimerFontMode) -> [NSAttributedString.Key: Any] {
+        // The font and paragraph style only depend on the font mode
+        if fontMode == appliedFontMode, let cachedTitleAttributes {
+            return cachedTitleAttributes
+        }
+
         let paragraphStyle = NSMutableParagraphStyle()
         paragraphStyle.alignment = NSTextAlignment.center
 
         let font: NSFont
-        switch timerFontMode {
+        switch fontMode {
         case .fontSystem:
             // System monospaced digit font
             font = NSFont.monospacedDigitSystemFont(ofSize: 0, weight: .regular)
@@ -181,28 +235,57 @@ class TBStatusItem: NSObject, NSApplicationDelegate {
             NSAttributedString.Key.paragraphStyle: paragraphStyle,
             NSAttributedString.Key.baselineOffset: 0
         ]
-
-        // Update button background: only show gray background when title is shown
-        if title == nil || grayBackgroundOpacity == 0 {
-            statusBarItem?.button?.layer?.backgroundColor = NSColor.clear.cgColor
-        } else {
-            let alpha = CGFloat(grayBackgroundOpacity) / UIConstants.grayBackgroundMaxAlpha  // Convert 0-10 to 0.0-1.0
-            statusBarItem?.button?.layer?.backgroundColor = NSColor.systemGray.withAlphaComponent(alpha).cgColor
-        }
-
-        let attributedTitle = NSAttributedString(
-            string: title != nil ? " \(title!)" : "",
-            attributes: attributes
-        )
-        statusBarItem?.button?.attributedTitle = attributedTitle
+        cachedTitleAttributes = attributes
+        return attributes
     }
 
     func setIcon(name: NSImage.Name) {
         statusBarItem?.button?.image = NSImage(named: name)
     }
 
+    private func installHostingView() {
+        guard hostingView == nil else {
+            return
+        }
+
+        let rootView = TBPopoverView(
+            timer: timer,
+            activeChildView: Binding(
+                get: { [unowned self] in self.activeChildView },
+                set: { [unowned self] newValue in self.activeChildView = newValue }
+            )
+        )
+        let hosting = NSHostingView(rootView: rootView)
+        /*
+         A fresh content view controller each time, rather than reassigning an
+         existing controller's `view`: NSPopover wires its window from the
+         controller it is given, and does not pick up a view swapped in behind
+         it, which leaves the popover opening empty.
+         */
+        let contentViewController = NSViewController()
+        contentViewController.view = hosting
+        popover.contentViewController = contentViewController
+        popover.contentSize = hosting.intrinsicContentSize
+        hostingView = hosting
+    }
+
+    private func tearDownHostingView() {
+        /*
+         The popover can be reopened before this runs (it is deferred by one
+         runloop turn), in which case the view is in use again - leave it.
+         */
+        guard !popover.isShown, hostingView != nil else {
+            return
+        }
+
+        // Dropping the controller releases the hosting view and its view graph
+        popover.contentViewController = nil
+        hostingView = nil
+    }
+
     func showPopover(_: AnyObject?) {
         if let button = statusBarItem?.button {
+            installHostingView()
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: NSRectEdge.minY)
             popover.contentViewController?.view.window?.makeKey()
             NSApp.keyWindow?.makeFirstResponder(nil)
@@ -211,6 +294,17 @@ class TBStatusItem: NSObject, NSApplicationDelegate {
 
     func closePopover(_ sender: AnyObject?) {
         popover.performClose(sender)
+    }
+
+    /*
+     Covers every way the popover goes away, including the .transient dismissal
+     that happens when the user clicks elsewhere without going through
+     closePopover.
+     */
+    func popoverDidClose(_: Notification) {
+        DispatchQueue.main.async { [weak self] in
+            self?.tearDownHostingView()
+        }
     }
 
     func togglePopover(_ sender: AnyObject?) {

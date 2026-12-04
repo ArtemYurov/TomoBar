@@ -1,6 +1,8 @@
 import SwiftUI
 
 private let maxWorkIntervalsInSet = 99
+// Built once: constructing an NSNumberFormatter in body is expensive
+private let workIntervalLengthFormatter = clampedNumberFormatter(min: 1, max: 120)
 
 struct IntervalsView: View {
     @EnvironmentObject var timer: TBTimer
@@ -90,7 +92,7 @@ struct IntervalsView: View {
                     Text(NSLocalizedString("IntervalsView.workIntervalLength.label",
                                            comment: "Work interval label"))
                         .frameInfinityLeading()
-                    TextField("", value: $timer.currentPresetInstance.workIntervalLength, formatter: clampedNumberFormatter(min: 1, max: 120))
+                    TextField("", value: $timer.currentPresetInstance.workIntervalLength, formatter: workIntervalLengthFormatter)
                         .frame(width: 36, alignment: .trailing)
                         .multilineTextAlignment(.trailing)
                         .focused($focusedField, equals: .work)

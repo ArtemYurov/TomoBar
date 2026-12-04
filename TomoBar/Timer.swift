@@ -50,9 +50,28 @@ class TBTimer: ObservableObject {
     #endif
 
     @AppStorage("timerPresets") private var presetsData = Data()
+    private static let presetsDecoder = JSONDecoder()
+    private static let presetsEncoder = JSONEncoder()
+    /*
+     currentPresetInstance reads through this, and the popover's view bodies
+     read currentPresetInstance ~20 times per layout pass. Without the cache
+     every one of those allocates a JSONDecoder and decodes the whole array.
+     This instance is the only writer, so the cache cannot go stale.
+     */
+    private var presetsCache: [TimerPreset]?
     var presets: [TimerPreset] {
-        get { (try? JSONDecoder().decode([TimerPreset].self, from: presetsData)) ?? Default.presets }
-        set { presetsData = (try? JSONEncoder().encode(newValue)) ?? Data() }
+        get {
+            if let presetsCache {
+                return presetsCache
+            }
+            let decoded = (try? Self.presetsDecoder.decode([TimerPreset].self, from: presetsData)) ?? Default.presets
+            presetsCache = decoded
+            return decoded
+        }
+        set {
+            presetsCache = newValue
+            presetsData = (try? Self.presetsEncoder.encode(newValue)) ?? Data()
+        }
     }
     let overrunTimeLimit: Double = -60
 
